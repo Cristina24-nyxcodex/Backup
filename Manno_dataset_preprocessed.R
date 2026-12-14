@@ -11,8 +11,8 @@
 
 # Ensures that R reads and installs packages in my personal cluster folder.
 
-dir.create(Sys.getenv("R_LIBS_USER"), recursive = TRUE, showWarnings = FALSE)
-.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths()))
+dir.create(Sys.getenv("R_LIBS_USER"), recursive = TRUE, showWarnings = FALSE) # Creates my personal library folder
+.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())) # Puts my personal library first 
 
 # ------------------------------------------------------------------------------
 # STEP 1: ONE-TIME INSTALLATION (should be commented after running it)
@@ -27,7 +27,7 @@ dir.create(Sys.getenv("R_LIBS_USER"), recursive = TRUE, showWarnings = FALSE)
 
 # 2. Configures the TensorFlow Python engine: 
 
-# reticulate::install_python(version = "3.11:latest") # Installs a standalone Python version in your personal folder.
+# reticulate::install_python(version = "3.11:latest") # Installs a standalone Python version in my personal folder.
 
 # tensorflow::install_tensorflow() # Installs the engine of tensorflow.
 
@@ -147,7 +147,7 @@ all(colnames(manno_dataset) == rownames(manno_dataset@meta.data)) # TRUE (counts
 
 # 2. Assess overall sequencing depth (total UMIs per cell)
 
-summary(manno_dataset$nCount_RNA) # Automatically computed by Seurat in the object metadata.
+summary(manno_dataset$nCount_RNA) # Automatically computed by Seurat in the object metadata (nCount_RNA).
 
 # Min.  1st Qu.  Median   Mean  3rd Qu.   Max. 
 # 2000    3755    5410    7011    8250   71135
@@ -155,10 +155,10 @@ summary(manno_dataset$nCount_RNA) # Automatically computed by Seurat in the obje
 # Sequencing depth summary (total UMIs per cell):
 # - Min (2,000): Confirms the dataset was pre-filtered with a hard minimum cutoff to exclude empty droplets and low-quality cells.
 # - Central range (Median = 5,410; IQR = 3,755-8,250): Solid 10x Genomics coverage, sufficient for reliable ccAFv2 classification.
-# - Right-skewed tail (Mean = 7,011; Max = 71,135): Captures a ~35-fold range in library size (reflecting potential doublets as well as larger or actively cycling S/G2/M progenitors with higher RNA content), 
+# - Right-skewed tail (Mean = 7,011; Max = 71,135): Captures a ~35-fold range in library size, reflecting potential doublets as well as larger or actively cycling S/G2/M progenitors with higher RNA content, 
 #   justifying SCTransform depth normalization without further upper-threshold filtering.
 
-# 3. Assess gene complexity (detected genes per cell) and mitochondrial transcript fraction
+# 3. Assess gene complexity (detected genes per cell) (nFeature_RNA) 
 
 summary(manno_dataset$nFeature_RNA)
 
@@ -170,6 +170,11 @@ summary(manno_dataset$nFeature_RNA)
 # - Central range (Median = 2,394; IQR = 1,852-3,059): High transcriptomic complexity typical of 10x Genomics brain datasets, providing broad gene coverage for reliable ccAFv2 marker detection.
 # - Upper tail (Mean = 2,515; Max = 8,989): Mildly right-skewed distribution; high-complexity cells reflect large or actively cycling neural progenitors as well as occasional multiplets/doublets.
 
+# 4. Assess mitochondrial transcript fraction
+
+# Compute the percentage of mouse mitochondrial transcripts (lowercase "^mt-" prefix) as a QC metric for cell integrity.
+# Elevated percent.mt indicates damaged or dying cells that leaked cytoplasmic RNA while retaining mitochondrial RNA. 
+
 # Verify the presence and nomenclature of mouse mitochondrial genes (lowercase "mt-" prefix in mm10 MGI symbols)
 
 grep("^mt-", rownames(manno_dataset), value = TRUE, ignore.case = TRUE)
@@ -180,6 +185,7 @@ grep("^mt-", rownames(manno_dataset), value = TRUE, ignore.case = TRUE)
 # Mouse mitochondrial genes start with lowercase "mt-" (mm10 MGI nomenclature; all 13 canonical protein-coding mt- genes verified present)
 
 manno_dataset[["percent.mt"]] <- PercentageFeatureSet(manno_dataset, assay = "RNA", pattern = "^mt-")
+
 summary(manno_dataset$percent.mt)
 
 # Min.    1st Qu. Median   Mean   3rd Qu.  Max. 
@@ -190,9 +196,9 @@ summary(manno_dataset$percent.mt)
 # - Upper tail (Mean = 0.31%; Max = 11.02%): Distribution is tightly clustered near zero; even the highest outlier (11.02%) remains within standard scRNA-seq viability thresholds (typically 10-20%).
 # - Conclusion: No additional mitochondrial threshold filtering is needed prior to SCTransform and ccAFv2 classification.
 
-# 4. Audit zero-count genes across the entire dataset (descriptive check only)
-# Note: Unlike bulk RNA-seq (e.g., filterByExpr), global low-expression gene filtering is NOT applied here,
-# because cell-cycle phase markers (such as G2/M genes) are expressed only in small subsets of proliferating cells.
+# 5. Audit zero-count genes across the entire dataset (descriptive check only)
+
+# Note: Unlike bulk RNA-seq, global low-expression gene filtering is not applied here, because cell-cycle phase markers (such as G2/M genes) are expressed only in small subsets of proliferating cells.
 
 zero_genes <- sum(rowSums(LayerData(manno_dataset, assay = "RNA", layer = "counts")) == 0)
 zero_genes # 3971
@@ -202,7 +208,7 @@ zero_genes # 3971
 # - Expressed transcriptome (27,082 / 31,053 = 87.2%): Broad gene detection across the developing brain atlas.
 # - Pipeline impact: No manual gene pre-filtering is applied; sctransform::vst() (via SCTransform, Choudhary & Satija 2022) automatically excludes genes detected in fewer than 5 cells (default min_cells = 5), preserving rare cell-cycle markers needed by ccAFv2.
 
-# 5. Lightweight QC distribution plots (histograms avoid rendering 292k individual points)
+# 6. Lightweight QC distribution plots (histograms avoid rendering 292k individual points)
 
 # Ensure output directory exists (creates parent /ccAFv2_manno directory as well)
 
@@ -226,7 +232,9 @@ par(mfrow = c(1, 1))
 
 dev.off()
 
-# STEP 4.2.3: Normalization  
+# STEP 4.2.3: Normalization 
+
+# STEP 4.2.3.1: Log-normalization
 
 # Log-normalize the RNA assay for downstream visualization (FeaturePlot, VlnPlot, etc.)
 
@@ -236,11 +244,13 @@ manno_dataset <- NormalizeData(manno_dataset, assay = "RNA")
 
 LayerData(manno_dataset, assay = "RNA", layer = "data")[1:5, 1:5]
 
-# Run SCTransform normalization (v2 regularization) on the "RNA" assay as recommended for ccAFv2.
-# - set.seed(42) + seed.use = 42: makes the default 5,000-cell subsampling used for NB model fitting reproducible.
-# - return.only.var.genes = TRUE + conserve.memory = TRUE: keeps only the top 3,000 HVGs in dense 'scale.data'
-#   to avoid allocating a ~63 GB dense matrix across all ~27k genes x 292,495 cells; classifier-specific
-#   residuals missing from the top 3,000 HVGs are appended on demand in Step 4.5 via GetResidual().
+# STEP 4.2.3.2: SCTransform normalization 
+
+# Run SCTransform (v2 regularization) on the "RNA" assay as recommended for ccAFv2.
+# - set.seed(42) + seed.use = 42: makes the default 5,000-cell subsampling used for NB (Negative Binomial) model fitting reproducible.
+# - return.only.var.genes = TRUE + conserve.memory = TRUE: keeps only the top 3,000 HVGs (Highly Variable Genes) in dense 'scale.data'
+#   to avoid allocating a ~63 GB dense matrix across all ~27k genes x 292,495 cells. 
+# - classifier-specific residuals missing from the top 3,000 HVGs are appended on demand in Step 4.5 via GetResidual().
 #   (Note: O'Connor et al. report only minor differences between Seurat v5+ default vst.flavor = "v2" and legacy "v1".)
 
 # ?SCTransform()
