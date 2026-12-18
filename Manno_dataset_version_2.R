@@ -558,3 +558,56 @@ colSums(is.na(manno_dataset_complete@meta.data[, new_cols, drop = FALSE]))
 # Note: compress = FALSE speeds up saving/loading significantly for large (~292k cell) Seurat objects on the cluster.
 
 saveRDS(manno_dataset_complete, file = "/users/genomics/cristina/ccAFv2_manno/manno_dataset_complete.rds", compress = FALSE)
+
+# --------------------------------------------------------------------------------------
+# STEP 5: SUBSETTING OF NEURAL PROGENITORS CELLS (NPCs) based on Josema's reannotations
+# --------------------------------------------------------------------------------------
+
+# First we read the saved .rds file 
+
+manno_dataset_complete <- readRDS(file = "/users/genomics/cristina/ccAFv2_manno/manno_dataset_complete.rds")
+
+# Then we revisit Josema's metadata re-annotations in order to be able to distinguish neural progenitors from non-neural progenitors 
+
+# Column CLASS
+
+unique(manno_dataset_complete@meta.data$CLASS)
+
+sort(table(manno_dataset_complete@meta.data$CLASS, useNA = "ifany"), decreasing = TRUE)
+
+# Checking the sub-grups inside the 4 candidate classes: Neural tube, Radial glia, Neuroblast and Glioblast 
+
+progenitor_classes <- c("Neural tube", "Radial glia", "Neuroblast", "Glioblast")
+
+sub_meta <- manno_dataset_complete@meta.data[manno_dataset_complete@meta.data$Class %in% progenitor_classes, ]
+
+table(sub_meta$Subclass, sub_meta$Class) # massa gran, no es pot llegir bé
+
+df_sub <- as.data.frame(
+  table(Class = sub_meta$Class, Subclass = sub_meta$Subclass, useNA = "ifany"),
+  stringsAsFactors = FALSE
+)
+
+# Treure combinacions amb 0 cèl·lules i ordenar per classe i abundància
+
+df_sub <- df_sub[df_sub$Freq > 0, ]
+df_sub <- df_sub[order(df_sub$Class, -df_sub$Freq), ]
+
+df_sub[df_sub$Class == "Neural tube", ]
+df_sub[df_sub$Class == "Radial glia", ]
+df_sub[df_sub$Class == "Neuroblast", ]
+df_sub[df_sub$Class == "Glioblast", ]
+
+# Column SUBCLASS 
+
+unique(manno_dataset_complete@meta.data$SUBCLASS)
+
+# Column TISSUE 
+
+# Column AGE
+
+# Column Common_name 
+
+# Subsetting neural progenitors 
+
+neural_progenitors <- 
